@@ -1,38 +1,16 @@
-const mongoose = require("mongoose");
 const Order = require("../models/Order");
-const Cart = require("../models/Cart");
 const Product = require("../models/Product");
 const Coupon = require("../models/Coupon");
 const { validationResult } = require("express-validator");
-const { emitNewOrder, emitOrderStatusUpdate } = require("../utils/socketService");
-const { sendOrderConfirmationEmail, sendOrderStatusEmail } = require("../utils/emailService");
-const { validateCouponForUser } = require("../utils/couponValidation");
+const { emitOrderStatusUpdate } = require("../utils/socketService");
+const { sendOrderStatusEmail } = require("../utils/emailService");
+const { applyStockChanges } = require("../utils/stockChanges");
+const { orderHadStockCommitted } = require("../services/completePaidOrder");
 
-const applyStockChanges = async (stockChanges, session = null) => {
-  if (stockChanges.length === 0) {
-    return;
-  }
-
-  const options = session ? { session } : {};
-
-  const result = await Product.bulkWrite(
-    stockChanges.map(({ productId, quantityDelta }) => ({
-      updateOne: {
-        filter:
-          quantityDelta < 0
-            ? { _id: productId, stock: { $gte: Math.abs(quantityDelta) } }
-            : { _id: productId },
-        update: { $inc: { stock: quantityDelta } },
-      },
-    })),
-    options
-  );
-
-  if (result.modifiedCount !== stockChanges.length) {
-    const error = new Error("Insufficient stock for one or more products");
-    error.statusCode = 400;
-    throw error;
-  }
+const RETAIL_CHECKOUT_DEPRECATED = {
+  success: false,
+  message:
+    "Direct order placement is disabled. Use POST /api/payments/razorpay/checkout or /api/payments/razorpay/buy-now.",
 };
 
 // @desc    Get user's orders
@@ -110,331 +88,15 @@ exports.getOrder = async (req, res, next) => {
 // @desc    Create order from cart
 // @route   POST /api/orders
 // @access  Private
-exports.createOrder = async (req, res, next) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
-
-    const { shippingAddress, couponCode } = req.body;
-
-    // Get user's cart
-    const cart = await Cart.findOne({ user: req.user.id })
-      .populate("items.product");
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Cart is empty",
-      });
-    }
-
-    // Validate stock and prepare order items
-    const orderItems = [];
-    let totalAmount = 0;
-
-    for (const item of cart.items) {
-      const product = item.product;
-      
-      if (!product || !product.isActive) {
-        return res.status(400).json({
-          success: false,
-          message: `Product ${product?.name || "Unknown"} is no longer available`,
-        });
-      }
-
-      // stock = total available quantity in inventory
-      // item.quantity = quantity user wants to buy
-      if (product.stock < item.quantity) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient stock for ${product.name}. Available: ${product.stock}, Requested: ${item.quantity}`,
-        });
-      }
-
-      const price = product.discountedPrice || product.price;
-      const itemTotal = price * item.quantity;
-      totalAmount += itemTotal;
-
-      orderItems.push({
-        product: product._id,
-        name: product.name,
-        quantity: item.quantity,
-        price: product.price,
-        discount: product.discount,
-      });
-    }
-
-    // Apply coupon discount if provided
-    let couponDiscount = 0;
-    let discountAmount = 0;
-    let finalAmount = totalAmount;
-    let coupon = null;
-
-    if (couponCode) {
-      coupon = await Coupon.findOne({ code: couponCode.toUpperCase() });
-
-      const validation = await validateCouponForUser(
-        coupon,
-        req.user.id,
-        totalAmount,
-      );
-
-      if (!validation.valid) {
-        const response = {
-          success: false,
-          message: validation.message,
-        };
-        if (validation.minPurchaseAmount) {
-          response.minPurchaseAmount = validation.minPurchaseAmount;
-        }
-        return res.status(validation.statusCode).json(response);
-      }
-
-      couponDiscount = coupon.discountPercentage;
-      discountAmount = validation.discountAmount;
-      finalAmount = validation.finalAmount;
-    }
-
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
-    try {
-      await applyStockChanges(
-        orderItems.map((item) => ({
-          productId: item.product,
-          quantityDelta: -item.quantity,
-        })),
-        session
-      );
-
-      const [order] = await Order.create(
-        [
-          {
-            user: req.user.id,
-            items: orderItems,
-            totalAmount,
-            couponCode: couponCode ? couponCode.toUpperCase() : null,
-            couponDiscount,
-            discountAmount,
-            finalAmount,
-            shippingAddress: shippingAddress || req.user.address,
-            status: "placed",
-            paymentStatus: "pending",
-            statusTimeline: [
-              {
-                status: "placed",
-                timestamp: new Date(),
-                note: couponCode
-                  ? `Order placed successfully with coupon ${couponCode.toUpperCase()}`
-                  : "Order placed successfully",
-              },
-            ],
-          },
-        ],
-        { session }
-      );
-
-      cart.items = [];
-      await cart.save({ session });
-
-      if (coupon) {
-        coupon.usedCount += 1;
-        await coupon.save({ session });
-      }
-
-      await session.commitTransaction();
-
-      await order.populate([
-        { path: "items.product" },
-        { path: "user", select: "name email" },
-      ]);
-
-      // Emit socket event to notify admins of new order
-      emitNewOrder(order);
-
-      // Send order confirmation email with details and pricing (non-blocking)
-      sendOrderConfirmationEmail({ user: order.user, order }).catch((err) =>
-        console.error("[Order] Confirmation email failed:", err.message)
-      );
-
-      res.status(201).json({
-        success: true,
-        order,
-      });
-    } catch (error) {
-      await session.abortTransaction();
-      if (error.statusCode === 400) {
-        return res.status(400).json({
-          success: false,
-          message: error.message,
-        });
-      }
-      throw error;
-    } finally {
-      session.endSession();
-    }
-  } catch (error) {
-    next(error);
-  }
+exports.createOrder = async (req, res) => {
+  return res.status(410).json(RETAIL_CHECKOUT_DEPRECATED);
 };
 
 // @desc    Buy now - Create order directly from product (without cart)
 // @route   POST /api/orders/buy-now
 // @access  Private
-exports.buyNow = async (req, res, next) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
-
-    const { productId, quantity, shippingAddress, couponCode } = req.body;
-
-    // Check if product exists
-    const product = await Product.findById(productId);
-    if (!product || !product.isActive) {
-      return res.status(404).json({
-        success: false,
-        message: "Product not found or not available",
-      });
-    }
-
-    // Check stock availability
-    if (product.stock < quantity) {
-      return res.status(400).json({
-        success: false,
-        message: `Insufficient stock available. Available: ${product.stock}, Requested: ${quantity}`,
-      });
-    }
-
-    // Calculate total amount
-    const price = product.discountedPrice || product.price;
-    let totalAmount = price * quantity;
-
-    // Apply coupon discount if provided
-    let couponDiscount = 0;
-    let discountAmount = 0;
-    let finalAmount = totalAmount;
-    let coupon = null;
-
-    if (couponCode) {
-      coupon = await Coupon.findOne({ code: couponCode.toUpperCase() });
-
-      const validation = await validateCouponForUser(
-        coupon,
-        req.user.id,
-        totalAmount,
-      );
-
-      if (!validation.valid) {
-        const response = {
-          success: false,
-          message: validation.message,
-        };
-        if (validation.minPurchaseAmount) {
-          response.minPurchaseAmount = validation.minPurchaseAmount;
-        }
-        return res.status(validation.statusCode).json(response);
-      }
-
-      couponDiscount = coupon.discountPercentage;
-      discountAmount = validation.discountAmount;
-      finalAmount = validation.finalAmount;
-    }
-
-    // Prepare order item
-    const orderItems = [{
-      product: product._id,
-      name: product.name,
-      quantity: quantity,
-      price: product.price,
-      discount: product.discount,
-    }];
-
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
-    try {
-      await applyStockChanges(
-        [{ productId: product._id, quantityDelta: -quantity }],
-        session
-      );
-
-      const [order] = await Order.create(
-        [
-          {
-            user: req.user.id,
-            items: orderItems,
-            totalAmount,
-            couponCode: couponCode ? couponCode.toUpperCase() : null,
-            couponDiscount,
-            discountAmount,
-            finalAmount,
-            shippingAddress: shippingAddress || req.user.address,
-            status: "placed",
-            paymentStatus: "pending",
-            statusTimeline: [
-              {
-                status: "placed",
-                timestamp: new Date(),
-                note: couponCode
-                  ? `Order placed successfully (Buy Now) with coupon ${couponCode.toUpperCase()}`
-                  : "Order placed successfully (Buy Now)",
-              },
-            ],
-          },
-        ],
-        { session }
-      );
-
-      if (coupon) {
-        coupon.usedCount += 1;
-        await coupon.save({ session });
-      }
-
-      await session.commitTransaction();
-
-      await order.populate([
-        { path: "items.product" },
-        { path: "user", select: "name email" },
-      ]);
-
-      // Emit socket event to notify admins of new order
-      emitNewOrder(order);
-
-      // Send order confirmation email with details and pricing (non-blocking)
-      sendOrderConfirmationEmail({ user: order.user, order }).catch((err) =>
-        console.error("[Order] Confirmation email failed (buy-now):", err.message)
-      );
-
-      res.status(201).json({
-        success: true,
-        message: "Order placed successfully",
-        order,
-      });
-    } catch (error) {
-      await session.abortTransaction();
-      if (error.statusCode === 400) {
-        return res.status(400).json({
-          success: false,
-          message: error.message,
-        });
-      }
-      throw error;
-    } finally {
-      session.endSession();
-    }
-  } catch (error) {
-    next(error);
-  }
+exports.buyNow = async (req, res) => {
+  return res.status(410).json(RETAIL_CHECKOUT_DEPRECATED);
 };
 
 // @desc    Update order status (Admin)
@@ -464,8 +126,13 @@ exports.updateOrderStatus = async (req, res, next) => {
     const previousStatus = order.status;
 
     if (status && status !== previousStatus) {
-      // If order is being cancelled, restore stock and coupon usage
-      if (status === "cancelled" && previousStatus !== "cancelled" && previousStatus !== "delivered") {
+      // If order is being cancelled, restore stock and coupon usage when stock was committed
+      if (
+        status === "cancelled" &&
+        previousStatus !== "cancelled" &&
+        previousStatus !== "delivered" &&
+        orderHadStockCommitted(order)
+      ) {
         await applyStockChanges(
           order.items.map((item) => ({
             productId: item.product,
@@ -542,6 +209,17 @@ exports.updateOrderStatus = async (req, res, next) => {
     }
 
     if (paymentStatus) {
+      if (
+        paymentStatus === "paid" &&
+        order.paymentMethod === "razorpay" &&
+        order.paymentStatus !== "paid"
+      ) {
+        return res.status(403).json({
+          success: false,
+          message:
+            "Razorpay orders can only be marked paid via payment verification or webhook",
+        });
+      }
       order.paymentStatus = paymentStatus;
     }
 

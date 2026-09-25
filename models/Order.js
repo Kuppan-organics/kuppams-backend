@@ -80,8 +80,43 @@ const orderSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ["placed", "accepted", "packing", "sent_to_delivery", "delivered", "cancelled"],
+    enum: [
+      "awaiting_payment",
+      "placed",
+      "accepted",
+      "packing",
+      "sent_to_delivery",
+      "delivered",
+      "cancelled",
+    ],
     default: "placed",
+  },
+  paymentMethod: {
+    type: String,
+    enum: ["razorpay"],
+    default: null,
+  },
+  checkoutSource: {
+    type: String,
+    enum: ["cart", "buy_now"],
+    default: null,
+  },
+  razorpayOrderId: {
+    type: String,
+    default: null,
+    index: true,
+  },
+  razorpayPaymentId: {
+    type: String,
+    default: null,
+  },
+  paidAt: {
+    type: Date,
+    default: null,
+  },
+  paymentExpiresAt: {
+    type: Date,
+    default: null,
   },
   paymentStatus: {
     type: String,
@@ -149,6 +184,7 @@ orderSchema.index({ orderType: 1, createdAt: -1 });
 orderSchema.index({ franchise: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ paymentStatus: 1 });
+orderSchema.index({ status: 1, paymentExpiresAt: 1 });
 orderSchema.index({ "items.product": 1, status: 1 });
 
 module.exports = mongoose.model("Order", orderSchema);

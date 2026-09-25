@@ -369,6 +369,28 @@ exports.buyNowValidator = [
     .withMessage("Coupon code must be between 3 and 20 characters"),
 ];
 
+exports.razorpayCartCheckoutValidator = exports.createOrderValidator;
+
+exports.razorpayBuyNowCheckoutValidator = exports.buyNowValidator;
+
+exports.razorpayVerifyValidator = [
+  body("razorpay_order_id")
+    .notEmpty()
+    .withMessage("razorpay_order_id is required")
+    .isString()
+    .withMessage("Invalid razorpay_order_id"),
+  body("razorpay_payment_id")
+    .notEmpty()
+    .withMessage("razorpay_payment_id is required")
+    .isString()
+    .withMessage("Invalid razorpay_payment_id"),
+  body("razorpay_signature")
+    .notEmpty()
+    .withMessage("razorpay_signature is required")
+    .isString()
+    .withMessage("Invalid razorpay_signature"),
+];
+
 exports.orderIdValidator = [
   param("id")
     .notEmpty()
@@ -386,6 +408,7 @@ exports.updateOrderStatusValidator = [
   body("status")
     .optional()
     .isIn([
+      "awaiting_payment",
       "placed",
       "accepted",
       "packing",

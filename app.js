@@ -7,12 +7,14 @@ require("dotenv").config();
 
 const errorHandler = require("./middleware/errorHandler");
 const { checkDBConnection } = require("./config/db");
+const { razorpayWebhook } = require("./controllers/paymentController");
 
 // Import routes
 const authRoutes = require("./routes/authRoutes");
 const productRoutes = require("./routes/productRoutes");
 const cartRoutes = require("./routes/cartRoutes");
 const orderRoutes = require("./routes/orderRoutes");
+const paymentRoutes = require("./routes/paymentRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const couponRoutes = require("./routes/couponRoutes");
 const reviewRoutes = require("./routes/reviewRoutes");
@@ -63,6 +65,14 @@ const swaggerSpec = swaggerJsdoc(swaggerOptions);
 // Middleware
 app.use(cors());
 app.use(compression());
+
+// Razorpay webhook must use raw body for signature verification
+app.post(
+  "/api/payments/razorpay/webhook",
+  express.raw({ type: "application/json" }),
+  razorpayWebhook
+);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -92,6 +102,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/payments", paymentRoutes);
 app.use("/api/coupons", couponRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/contact", contactRoutes);

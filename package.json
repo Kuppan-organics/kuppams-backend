@@ -7,6 +7,11 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "seed": "node scripts/seedAdmin.js",
+    "migrate:categories": "node scripts/migrateCategoriesFromProducts.js",
+    "migrate:categories:dry": "node scripts/migrateCategoriesFromProducts.js --dry-run",
+    "export:openapi": "node scripts/exportOpenApi.js",
+    "backup:products": "node scripts/backupProducts.js",
+    "restore:products": "node scripts/restoreProducts.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [
@@ -30,6 +35,7 @@
     "multer": "^2.1.1",
     "multer-storage-cloudinary": "^4.0.0",
     "nodemailer": "^8.0.1",
+    "razorpay": "^2.9.8",
     "socket.io": "^4.8.3",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.0"

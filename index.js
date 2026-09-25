@@ -4,6 +4,7 @@ const app = require("./app");
 const { connectDB } = require("./config/db");
 const { verifySmtpConnection } = require("./config/email");
 const { initializeSocket } = require("./utils/socketService");
+const { startExpiredCheckoutCleanup } = require("./jobs/expiredCheckoutCleanup");
 
 const PORT = process.env.PORT || 3000;
 
@@ -28,6 +29,8 @@ const startServer = async () => {
     // Initialize Socket.IO
     initializeSocket(server);
     console.log("Socket.IO initialized");
+
+    startExpiredCheckoutCleanup();
 
     const smtpStatus = await verifySmtpConnection();
     if (smtpStatus.ok) {
