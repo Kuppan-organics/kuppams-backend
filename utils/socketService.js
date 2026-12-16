@@ -6,9 +6,11 @@ const initializeSocket = (server) => {
   const { Server } = require("socket.io");
   const { authenticateSocket, isAdmin } = require("../config/socket");
 
+  const { getAllowedOrigins } = require("../config/cors");
+
   io = new Server(server, {
     cors: {
-      origin: process.env.CLIENT_URL || "*",
+      origin: getAllowedOrigins(),
       methods: ["GET", "POST"],
       credentials: true,
     },

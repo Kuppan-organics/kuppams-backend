@@ -7,6 +7,7 @@ require("dotenv").config();
 
 const errorHandler = require("./middleware/errorHandler");
 const { checkDBConnection } = require("./config/db");
+const { corsOptions } = require("./config/cors");
 const { razorpayWebhook } = require("./controllers/paymentController");
 
 // Import routes
@@ -24,6 +25,20 @@ const franchiseRoutes = require("./routes/franchiseRoutes");
 const app = express();
 
 // Swagger configuration
+const swaggerServers = [
+  {
+    url: `http://localhost:${process.env.PORT || 3000}`,
+    description: "Development server",
+  },
+];
+
+if (process.env.API_URL) {
+  swaggerServers.unshift({
+    url: process.env.API_URL,
+    description: "Production server",
+  });
+}
+
 const swaggerOptions = {
   definition: {
     openapi: "3.0.0",
@@ -36,12 +51,7 @@ const swaggerOptions = {
         name: "API Support",
       },
     },
-    servers: [
-      {
-        url: `http://localhost:${process.env.PORT || 3000}`,
-        description: "Development server",
-      },
-    ],
+    servers: swaggerServers,
     components: {
       securitySchemes: {
         bearerAuth: {
@@ -63,7 +73,7 @@ const swaggerOptions = {
 const swaggerSpec = swaggerJsdoc(swaggerOptions);
 
 // Middleware
-app.use(cors());
+app.use(cors(corsOptions));
 app.use(compression());
 
 // Razorpay webhook must use raw body for signature verification

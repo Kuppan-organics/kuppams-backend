@@ -587,7 +587,7 @@ router.delete(
   deleteCategory,
 );
 
-const { franchiseUpload } = require("../config/cloudinary");
+const { franchiseUpload } = require("../config/s3");
 const {
   getFranchises,
   getFranchise,

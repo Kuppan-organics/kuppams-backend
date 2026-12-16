@@ -6,3 +6,7 @@ dist/
 build/
 .vscode/
 .idea/
+
+# EC2 deploy state
+deploy/.public_ip
+deploy/.instance_id

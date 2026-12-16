@@ -1,0 +1,10 @@
+{
+  "region": "ap-south-1",
+  "albArn": "arn:aws:elasticloadbalancing:ap-south-1:323661593026:loadbalancer/app/kuppams-alb/3228006d4ef72617",
+  "albDns": "kuppams-alb-263851823.ap-south-1.elb.amazonaws.com",
+  "albHostedZoneId": "ZP97RAFLXTNZK",
+  "targetGroupArn": "arn:aws:elasticloadbalancing:ap-south-1:323661593026:targetgroup/kuppams-nginx-tg/0bdc9cd09f12fefb",
+  "albSecurityGroupId": "sg-0bf0592bb87da631f",
+  "certificateArn": "arn:aws:acm:ap-south-1:323661593026:certificate/d333580e-321d-4e4b-9062-12e520bcbd15",
+  "route53HostedZoneId": "Z069312629QYRP9FA06XH"
+}

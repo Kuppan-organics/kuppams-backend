@@ -16,7 +16,7 @@ const {
   productIdValidator,
   paginationValidator,
 } = require("../middleware/validator");
-const { upload } = require("../config/cloudinary");
+const { upload } = require("../config/s3");
 const parseMultipartJson = require("../middleware/parseMultipartJson");
 
 /**

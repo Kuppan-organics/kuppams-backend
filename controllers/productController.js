@@ -3,7 +3,7 @@ const Order = require("../models/Order");
 const Review = require("../models/Review");
 const Cart = require("../models/Cart");
 const { validationResult } = require("express-validator");
-const { deleteImages } = require("../config/cloudinary");
+const { deleteImages } = require("../config/s3");
 
 const formatProductResponse = (product, extras = {}) => ({
   id: product._id,
@@ -197,7 +197,7 @@ exports.updateProduct = async (req, res, next) => {
     if (req.files && req.files.length > 0) {
       const newImages = req.files.map((file) => file.path);
 
-      // Delete old images from Cloudinary if requested
+      // Delete old images from S3 if requested
       if (req.body.deleteOldImages === "true" && product.images.length > 0) {
         await deleteImages(product.images);
         updateData.images = newImages;
@@ -248,7 +248,7 @@ exports.deleteProduct = async (req, res, next) => {
       });
     }
 
-    // Delete all product images from Cloudinary
+    // Delete all product images from S3
     if (product.images?.length > 0) {
       await deleteImages(product.images);
     }

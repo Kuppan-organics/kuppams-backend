@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 const Franchise = require("../models/Franchise");
 const User = require("../models/User");
 const { validationResult } = require("express-validator");
-const { deleteFranchiseImage } = require("../config/cloudinary");
+const { deleteFranchiseImage } = require("../config/s3");
 
 const populateFranchise = (query) =>
   query.populate("user", "name email phone role isActive");
