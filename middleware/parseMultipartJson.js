@@ -1,4 +1,9 @@
-const JSON_FIELDS = ["framingMethods", "nutritionalBenefits", "variants"];
+const JSON_FIELDS = [
+  "framingMethods",
+  "nutritionalBenefits",
+  "variants",
+  "removeImages",
+];
 
 const parseMultipartJson = (req, res, next) => {
   for (const field of JSON_FIELDS) {

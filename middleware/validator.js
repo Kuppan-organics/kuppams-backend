@@ -212,6 +212,10 @@ exports.createProductValidator = [
 ];
 
 exports.updateProductValidator = [
+  body("removeImages")
+    .optional()
+    .isArray()
+    .withMessage("removeImages must be an array of image URLs"),
   body("name")
     .optional()
     .trim()

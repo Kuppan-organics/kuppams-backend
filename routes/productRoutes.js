@@ -318,6 +318,9 @@ router.post(
  *                 type: string
  *                 enum: ['true', 'false']
  *                 description: Set to 'true' to replace all images, 'false' to append
+ *               removeImages:
+ *                 type: string
+ *                 description: JSON string array of existing image URLs to remove
  *               stock:
  *                 type: number
  *               quantity:

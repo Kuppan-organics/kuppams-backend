@@ -191,20 +191,21 @@ exports.updateProduct = async (req, res, next) => {
     }
 
     // Prepare update data
-    const updateData = { ...req.body };
+    const { removeImages = [], deleteOldImages, ...updateData } = req.body;
 
-    // Handle new image uploads
-    if (req.files && req.files.length > 0) {
-      const newImages = req.files.map((file) => file.path);
+    const newImages = (req.files || []).map((file) => file.path);
+    const replaceAll = deleteOldImages === "true" && newImages.length > 0;
 
-      // Delete old images from S3 if requested
-      if (req.body.deleteOldImages === "true" && product.images.length > 0) {
-        await deleteImages(product.images);
-        updateData.images = newImages;
-      } else {
-        // Append new images to existing ones
-        updateData.images = [...product.images, ...newImages];
-      }
+    // Only images that belong to this product can be removed
+    const imagesToDelete = product.images.filter(
+      (url) => replaceAll || removeImages.includes(url)
+    );
+
+    if (newImages.length > 0 || imagesToDelete.length > 0) {
+      const keptImages = product.images.filter(
+        (url) => !imagesToDelete.includes(url)
+      );
+      updateData.images = [...keptImages, ...newImages];
     }
 
     // Parse JSON fields if they come as strings
@@ -224,6 +225,9 @@ exports.updateProduct = async (req, res, next) => {
       new: true,
       runValidators: true,
     });
+
+    // Delete files only after the product no longer references them
+    await deleteImages(imagesToDelete);
 
     res.json({
       success: true,
